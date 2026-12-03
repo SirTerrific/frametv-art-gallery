@@ -44,6 +44,22 @@ def test_a_partial_save_keeps_the_stored_key(client):
         assert config.enabled is False
 
 
+def test_a_new_host_or_port_drops_the_stored_key(client):
+    save(client, host="immich.lan", port=2283, api_key="sekret-key", enabled=True)
+    save(client, host="immich.lan", port="2283", enabled=True)  # same server: key kept
+    assert save(client, enabled=True).get_json()["has_api_key"] is True
+    save(client, host="evil.example", enabled=True)
+    with backend.app.app_context():
+        config = backend.ProviderConfig.query.filter_by(provider="immich").first()
+        assert config.api_key is None
+        assert config.host == "evil.example"
+    save(client, host="evil.example", api_key="sekret-key", enabled=True)
+    save(client, port=9999)
+    with backend.app.app_context():
+        assert backend.ProviderConfig.query.filter_by(provider="immich").first().api_key is None
+    assert save(client, port="abc").status_code == 400
+
+
 def test_a_save_without_a_json_body_is_refused(client):
     res = client.post("/api/providers/immich", data="nope", content_type="text/plain")
     assert res.status_code == 400

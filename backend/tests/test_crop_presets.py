@@ -40,3 +40,44 @@ def test_a_source_smaller_than_the_panel_is_not_asked_for_more_than_it_has(image
 def test_an_unknown_preset_is_refused(image):
     with pytest.raises(CropImageError):
         get_preset_crop_box(image(4200, 2400), "not-a-preset")
+
+
+def test_a_crop_refreshes_the_hash_and_forgets_the_tv_copies():
+    """The cropped file is new art: the old digest and TV uploads no longer describe it."""
+    import io
+    import os
+
+    import app as backend
+
+    backend.app.config["TESTING"] = True
+    client = backend.app.test_client()
+    with backend.app.app_context():
+        backend.db.drop_all()
+        backend.db.create_all()
+    buf = io.BytesIO()
+    PILImage.new("RGB", (60, 40), "red").save(buf, format="PNG")
+    buf.seek(0)
+    client.post("/api/upload", data={"file": (buf, "cropme.png")}, content_type="multipart/form-data")
+    with backend.app.app_context():
+        image = backend.Image.query.filter_by(filename="cropme.png").one()
+        old_digest = image.sha256
+        tv = backend.TV(ip="192.0.2.80", token="1")
+        backend.db.session.add(tv)
+        backend.db.session.commit()
+        backend.db.session.add(backend.UploadedImage(image_id=image.id, tv_id=tv.id, content_id="MY_F0002"))
+        backend.db.session.commit()
+
+    res = client.post("/api/images/cropme.png/crop", json={"x": 0, "y": 0, "width": 30, "height": 20})
+    assert res.status_code == 200, res.get_json()
+
+    folder = backend.app.config["UPLOAD_FOLDER"]
+    try:
+        with PILImage.open(os.path.join(folder, "cropme.png")) as cropped:
+            assert cropped.size == (30, 20)
+        assert not [n for n in os.listdir(folder) if n.endswith(".tmp")], "no staging file left"
+        with backend.app.app_context():
+            image = backend.Image.query.filter_by(filename="cropme.png").one()
+            assert image.sha256 and image.sha256 != old_digest
+            assert backend.UploadedImage.query.count() == 0
+    finally:
+        os.remove(os.path.join(folder, "cropme.png"))

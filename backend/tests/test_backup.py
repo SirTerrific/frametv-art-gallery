@@ -70,3 +70,20 @@ def test_the_backup_is_readable_and_leaves_nothing_behind(client):
         if name.startswith("frametv-backup-")
     }
     assert leftovers == set(), f"temporary files were left behind: {leftovers}"
+
+
+def test_the_backup_holds_no_secrets(client):
+    """The zip leaves the machine: neither the Immich key nor TV tokens may ride along."""
+    with backend.app.app_context():
+        backend.db.session.add(backend.ProviderConfig(provider="immich", host="h", api_key="sekret-key"))
+        backend.db.session.add(backend.TV(ip="192.0.2.70", token="tv-token-123"))
+        backend.db.session.commit()
+
+    res = client.get("/api/backup")
+    assert res.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(res.data)) as archive:
+        db_bytes = archive.read("instance/frametv.db")
+    res.close()
+    assert b"sekret-key" not in db_bytes
+    assert b"tv-token-123" not in db_bytes
+    assert b"192.0.2.70" in db_bytes, "the TV itself is still backed up"

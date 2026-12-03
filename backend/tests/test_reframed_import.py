@@ -115,6 +115,19 @@ def test_an_oversized_artwork_is_refused_and_leaves_no_half_file(tmp_path, monke
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_retried_import_never_touches_the_file_already_there(tmp_path, monkeypatch):
+    """A dropped retry must not truncate or delete art the gallery already lists."""
+    (tmp_path / "the-great-wave.jpg").write_bytes(b"original")
+
+    def fail(*args, **kwargs):
+        raise AssertionError("an artwork already on disk is not downloaded again")
+
+    monkeypatch.setattr(reframed_gallery.requests, "get", fail)
+    url = "https://cdn.reframed.gallery/originals/the-great-wave.jpg"
+    assert reframed_gallery.download_reframed_artwork(url, str(tmp_path)) == "the-great-wave.jpg"
+    assert (tmp_path / "the-great-wave.jpg").read_bytes() == b"original"
+
+
 # --- the endpoint ---
 
 def test_an_imported_artwork_joins_the_gallery(client, monkeypatch):

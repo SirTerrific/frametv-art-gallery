@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router"; // Achtung: react-router-dom
 import { HomeIcon, UserIcon, PlusIcon, Cog6ToothIcon, PhotoIcon, TvIcon } from "@heroicons/react/24/outline";
 
@@ -8,13 +8,6 @@ const items = [
   { id: "tv-gallery", label: "TV Gallery", icon: <TvIcon className="w-6 h-6" />, href: "/tv-gallery" },
   { id: "settings", label: "Settings", icon: <Cog6ToothIcon className="w-6 h-6" />, href: "/settings" },
 ];
-
-export type TabItem = {
-  id: string;
-  label: string;
-  icon: ReactNode;
-  href: string;
-};
 
 export default function BottomTabs() {
   const [isIOS, setIsIOS] = useState(false);

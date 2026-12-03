@@ -12,6 +12,10 @@
 name: "CodeQL Advanced"
 
 on:
+  # release: alone never fires: release-please publishes with GITHUB_TOKEN.
+  push:
+    branches: [main]
+  pull_request:
   release:
     types: [published]
 

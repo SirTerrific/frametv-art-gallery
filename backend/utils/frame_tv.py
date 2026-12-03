@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import os
+import re
 import socket
 import time
 import urllib.request
@@ -91,13 +92,19 @@ def forget_gallery(ip: str) -> None:
     _GALLERY_CACHE.pop(ip, None)
 
 
-def _thumb_disk_path(ip: str, content_id: str) -> Path:
+_SAFE_CONTENT_ID = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _thumb_disk_path(ip: str, content_id: str) -> Optional[Path]:
+    # content_id comes from the browser: anything else could walk out of the cache dir.
+    if not isinstance(content_id, str) or not _SAFE_CONTENT_ID.fullmatch(content_id):
+        return None
     return TV_THUMB_DIR.joinpath(ip.replace(":", "_"), content_id)
 
 
 def _thumb_disk_get(ip: str, content_id: str) -> Optional[bytes]:
     path = _thumb_disk_path(ip, content_id)
-    if not path.is_file():
+    if path is None or not path.is_file():
         return None
     try:
         return path.read_bytes()
@@ -107,15 +114,13 @@ def _thumb_disk_get(ip: str, content_id: str) -> Optional[bytes]:
 
 def _thumb_disk_set(ip: str, content_id: str, data: bytes) -> None:
     path = _thumb_disk_path(ip, content_id)
+    if path is None:
+        return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     except OSError:
         logger.exception("Failed to write thumbnail to disk for %s %s", ip, content_id)
-
-
-TV_GALLERY_TTL = _env_int("FRAME_TV_GALLERY_TTL", 15)
-_GALLERY_CACHE: Dict[str, tuple] = {}
 
 
 def _fetch_matte_list(art) -> Optional[Dict]:
@@ -168,12 +173,16 @@ def upload_artwork(
     def action(session: _TVSession) -> Optional[str]:
         art = session.art()
         content_id = art.upload(payload, **_matte_kwargs(art, matte))
-        if brightness is not None:
-            art.set_brightness(brightness)
-        if display and content_id:
-            art.select_image(content_id, show=True)
-        if delete_others:
-            _delete_other_images(art, content_id, debug=True)
+        # The art is on the TV now: a failing follow-up step must not lose its content_id.
+        try:
+            if brightness is not None:
+                art.set_brightness(brightness)
+            if display and content_id:
+                art.select_image(content_id, show=True)
+            if delete_others:
+                _delete_other_images(art, content_id, debug=True)
+        except Exception:  # pylint: disable=broad-except
+            logger.exception("Uploaded %s to %s, but a follow-up step failed", content_id, ip)
         return content_id
 
     content_id = _tv_call(ip, "uploading artwork to", action, token=token, deadline=TV_UPLOAD_DEADLINE, skip_when_down=False)
@@ -247,22 +256,6 @@ def play_uploaded_content(ip: str, content_id: str, token: Optional[str] = None)
         ip,
         f"playing image {content_id} on",
         lambda session: session.art().select_image(content_id, show=True),
-        token=token,
-        skip_when_down=False,
-    )
-
-def set_brightness(ip: str, brightness: int, token: Optional[str] = None) -> None:
-    """
-    Set the brightness of the Frame TV in art mode.
-    Args:
-        ip (str): IP address of the TV.
-        brightness (int): Brightness level to set.
-        token (Optional[str]): Token string to use for authentication.
-    """
-    _tv_call(
-        ip,
-        "setting brightness on",
-        lambda session: session.art().set_brightness(brightness),
         token=token,
         skip_when_down=False,
     )
@@ -372,53 +365,6 @@ def enable_art_mode(ip: str, token: Optional[str] = None) -> None:
         token=token,
         skip_when_down=False,
     )
-
-def remove_token(ip: str) -> None:
-    """
-    Delete the authentication token file for the specified TV IP.
-    Args:
-        ip (str): IP address of the TV.
-    """
-    pass
-
-def get_available_mattes(ip: str, token: Optional[str] = None) -> Optional[Dict]:
-    """
-    Get the list of available matte styles and colors on the Frame TV.
-    Args:
-        ip (str): IP address of the TV.
-        token (Optional[str]): Token string to use for authentication.
-    Returns:
-        Optional[Dict]: Dictionary with 'matte_types' and 'matte_colors' keys, or None if failed.
-    """
-    try:
-        return _tv_call(
-            ip,
-            "getting matte list from",
-            lambda session: _fetch_matte_list(session.art()),
-            token=token,
-        )
-    except Exception:  # pylint: disable=broad-except
-        logger.exception("Error getting matte list from TV %s", ip)
-        return None
-
-def change_matte(ip: str, matte: str, token: Optional[str] = None) -> None:
-    """
-    Change the matte style on the Frame TV.
-    Args:
-        ip (str): IP address of the TV.
-        matte (str): Matte style to set.
-        token (Optional[str]): Token string to use for authentication.
-    """
-    try:
-        _tv_call(
-            ip,
-            "changing matte on",
-            lambda session: session.art().change_matte(matte),
-            token=token,
-            skip_when_down=False,
-        )
-    except Exception:  # pylint: disable=broad-except
-        logger.exception("Error changing matte on TV %s", ip)
 
 def _content_date(item: Dict) -> str:
     """The date a TV content entry carries, as ISO 8601.
@@ -938,13 +884,6 @@ def get_tv_gallery_thumbnail(ip: str, content_id: str, token: Optional[str] = No
 
 # Connection ownership lives in tv_connection. These aliases preserve the private
 # module surface used by older callers while keeping the session factory patchable.
-from utils import tv_connection as _tv_connection
-
-_tv_connection.configure_data_dirs(_DATA_DIR)
-FrameTVError = _tv_connection.FrameTVError
-FrameTVConnectionError = _tv_connection.FrameTVConnectionError
-FrameTVTimeoutError = _tv_connection.FrameTVTimeoutError
-FrameTVUnavailableError = _tv_connection.FrameTVUnavailableError
 _TVSession = _tv_connection._TVSession
 TV_DOWN_DIR = _tv_connection.TV_DOWN_DIR
 TV_LOCK_DIR = _tv_connection.TV_LOCK_DIR

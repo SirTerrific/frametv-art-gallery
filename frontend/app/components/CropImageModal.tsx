@@ -88,7 +88,6 @@ const CropImageModal: React.FC<CropImageModalProps> = ({
         width: width,
         height: height
       });
-      console.log('Preset applied:', { width, height, left, top });
     } catch (e: any) {
       console.warn('Failed to apply preset:', e);
     }
@@ -126,7 +125,6 @@ const CropImageModal: React.FC<CropImageModalProps> = ({
               autoCropArea={0.9}
               checkOrientation={false}
               ready={() => {
-                console.log('Cropper is ready');
                 setCropperReady(true);
               }}
               ref={cropperRef}

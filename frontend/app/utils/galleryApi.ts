@@ -130,6 +130,29 @@ export async function createAlbum(name: string) {
   return (await res.json()).albums;
 }
 
+/** Album picker value meaning "create a new album with the typed name". */
+export const NEW_ALBUM = "__new__";
+
+/** Resolve a picker value to an album id, creating the album first when asked for a new one. */
+export async function resolveAlbumId(
+  albumId: string,
+  newAlbumName: string,
+  albums: { id: string | number; name: string }[]
+): Promise<string | undefined> {
+  if (albumId !== NEW_ALBUM) return albumId || undefined;
+
+  const name = newAlbumName.trim();
+  if (!name) throw new Error('Enter a name for the new album');
+
+  const existing = albums.find((album) => album.name === name);
+  if (existing) return String(existing.id);
+
+  const updatedAlbums = await createAlbum(name);
+  const target = updatedAlbums.find((album: any) => album.name === name);
+  if (!target) throw new Error('Failed to create album');
+  return String(target.id);
+}
+
 export async function addImageToAlbum(album: string, image: string) {
   const res = await fetch(`${API_BASE}/api/albums/${encodeURIComponent(album)}/add`, {
     method: 'POST',

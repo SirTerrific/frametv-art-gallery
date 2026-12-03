@@ -96,12 +96,16 @@ def download_reframed_artwork(cdn_url, location=None):
     save_directory = location or os.getcwd()
     os.makedirs(save_directory, exist_ok=True)
     save_path = os.path.join(save_directory, filename)
+    # Already imported: re-downloading would only risk the file other rows point at.
+    if os.path.isfile(save_path):
+        return filename
+    part_path = save_path + ".part"
 
     img_response = requests.get(cdn_url, stream=True, timeout=30)
     img_response.raise_for_status()
     written = 0
     try:
-        with open(save_path, "wb") as file_handle:
+        with open(part_path, "wb") as file_handle:
             for chunk in img_response.iter_content(chunk_size=8192):
                 if not chunk:
                     continue
@@ -109,11 +113,12 @@ def download_reframed_artwork(cdn_url, location=None):
                 if written > MAX_ARTWORK_BYTES:
                     raise ValueError("The artwork is larger than this app accepts")
                 file_handle.write(chunk)
+        os.replace(part_path, save_path)
     except Exception:
         # A partial file is worse than none: the gallery would list something that
         # no viewer can open, and the TV would refuse it.
         with contextlib.suppress(OSError):
-            os.remove(save_path)
+            os.remove(part_path)
         raise
 
     return filename

@@ -4,6 +4,20 @@ on:
   release:
     types: [published]
 
+  # release.yaml calls this: a release created with GITHUB_TOKEN does not trigger
+  # the event above, so the tag it just cut is passed in instead.
+  workflow_call:
+    inputs:
+      version:
+        description: "Release tag to build and attach the apps to"
+        required: true
+        type: string
+      upload:
+        description: "Attach the builds to the release named by version"
+        required: false
+        default: true
+        type: boolean
+
   workflow_dispatch:
     inputs:
       version:
@@ -103,7 +117,8 @@ jobs:
 
   upload-to-release:
     name: Upload builds to GitHub Release
-    if: github.event_name == 'release'
+    # Under workflow_call, event_name is the caller's (push), so the input decides.
+    if: github.event_name == 'release' || inputs.upload == true
     needs: build
     runs-on: ubuntu-latest
 
@@ -117,7 +132,7 @@ jobs:
       - name: Upload builds to release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228
         with:
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: ${{ github.event.release.tag_name || inputs.version }}
           files: |
             release-assets/**/*.exe
             release-assets/**/*.dmg
