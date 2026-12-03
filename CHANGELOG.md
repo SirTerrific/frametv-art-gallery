@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.5.0](https://github.com/SirTerrific/frametv-art-gallery/compare/v2.4.0...v2.5.0) (2026-12-03)
+
+
+### Features
+
+* import a whole Reframed collection or artist page ([#44](https://github.com/SirTerrific/frametv-art-gallery/issues/44)) ([83aa1c1](https://github.com/SirTerrific/frametv-art-gallery/commit/83aa1c15f685ea76768b947bd7a82850d3ff5dda))
+
+
+### Bug Fixes
+
+* apply the audit findings (key exposure, CORS, provider reload, dead routes) ([#41](https://github.com/SirTerrific/frametv-art-gallery/issues/41)) ([d4726e4](https://github.com/SirTerrific/frametv-art-gallery/commit/d4726e48929f78e39cd5338ef2b6a01836d40c9e))
+
 ## [2.4.0](https://github.com/SirTerrific/frametv-art-gallery/compare/v2.3.2...v2.4.0) (2026-10-19)
 
 
