@@ -100,11 +100,10 @@ def test_assigning_to_a_missing_album_is_a_404(client):
     assert client.post("/api/albums/Nope/add", json={"images": ["a.png"]}).status_code == 404
 
 
-def test_deleting_an_album_whose_image_was_sent_to_a_tv(client):
-    """The upload record points at the image, and its image_id is not nullable.
+def test_deleting_an_album_keeps_its_images_unassigned(client):
+    """The files stay on disk, so the rows (and what was sent to a TV) must stay too.
 
-    Deleting the image row used to make SQLAlchemy try to null that column, so the whole
-    delete failed and the album stayed.
+    Deleting the rows used to leave files the gallery could no longer list or delete.
     """
     with backend.app.app_context():
         album = backend.Album(name="Sent")
@@ -122,6 +121,7 @@ def test_deleting_an_album_whose_image_was_sent_to_a_tv(client):
 
     with backend.app.app_context():
         assert backend.Album.query.count() == 0
-        assert backend.Image.query.count() == 0
-        assert backend.UploadedImage.query.count() == 0
+        image = backend.Image.query.filter_by(filename="sent.png").one()
+        assert image.album_id is None
+        assert backend.UploadedImage.query.count() == 1
         assert backend.TV.query.count() == 1, "the TV itself is untouched"

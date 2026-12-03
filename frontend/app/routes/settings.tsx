@@ -5,7 +5,7 @@ import { getTvs, addTv, removeTv, removeAllTvImages, updateTv, discoverTvs, type
 import { fetchAlbums } from '~/utils/galleryApi';
 import { Input } from '~/components/ui/input';
 import { Button } from '~/components/ui/button';
-import { getProviders, setProvider, getProvider, deleteProvider } from '~/utils/providerApi';
+import { getProviders, setProvider, deleteProvider } from '~/utils/providerApi';
 import { getBackupUrl, reconcileImages } from '~/utils/galleryApi';
 import { toast } from 'sonner';
 
@@ -153,18 +153,22 @@ export default function Settings() {
   };
 
   const handleRemoveTv = async (tvIp: string) => {
+    if (!window.confirm(`Remove the TV ${tvIp} from the app?`)) return;
     try {
       await removeTv(tvIp);
       await fetchTvs();
+      toast.success("TV removed");
     } catch (e: any) {
       setError(e.message || "Failed to remove TV");
     }
   };
 
   const handleRemoveAllImages = async (tvIp: string) => {
+    if (!window.confirm(`Delete all images from the TV ${tvIp}? This cannot be undone.`)) return;
     try {
       await removeAllTvImages(tvIp);
       await fetchTvs();
+      toast.success("All images deleted from the TV");
     } catch (e: any) {
       setError(e.message || "Failed to remove all images from TV");
     }
@@ -212,6 +216,16 @@ export default function Settings() {
       // Refetched either way, so a rejected change does not linger in the form.
       await fetchTvs();
     }
+  };
+
+  // Typed intervals are drafts saved on blur/Enter, so "15" is one PATCH, not "1" then "5".
+  const [intervalDrafts, setIntervalDrafts] = React.useState<Record<string, string>>({});
+
+  const handleSaveInterval = async (tvIp: string) => {
+    const draft = intervalDrafts[tvIp];
+    if (draft === undefined) return;
+    await handleSlideshow(tvIp, { slideshow_interval_minutes: draft || null });
+    setIntervalDrafts(({ [tvIp]: _saved, ...rest }) => rest);
   };
 
   const handleDefaultMatte = async (tvIp: string, matte: string) => {
@@ -441,8 +455,10 @@ export default function Settings() {
                         <Input
                           type="number"
                           min={1}
-                          value={tv.slideshow_interval_minutes ?? ''}
-                          onChange={e => handleSlideshow(tv.ip, { slideshow_interval_minutes: e.target.value || null })}
+                          value={intervalDrafts[tv.ip] ?? tv.slideshow_interval_minutes ?? ''}
+                          onChange={e => setIntervalDrafts({ ...intervalDrafts, [tv.ip]: e.target.value })}
+                          onBlur={() => handleSaveInterval(tv.ip)}
+                          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                           placeholder="Every … minutes"
                           aria-label="Slideshow interval in minutes"
                         />

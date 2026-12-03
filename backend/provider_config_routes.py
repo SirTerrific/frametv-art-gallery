@@ -30,11 +30,19 @@ def api_set_provider(provider):
     if not config:
         config = ProviderConfig(provider=provider)
         db.session.add(config)
-    # Only the fields that were sent change, so a partial save cannot erase the key.
-    if 'host' in data:
-        config.host = data['host']
+    port = config.port
     if 'port' in data:
-        config.port = data['port']
+        try:
+            port = None if data['port'] in (None, '') else int(data['port'])
+        except (TypeError, ValueError):
+            return {'error': 'port must be a number'}, 400
+    host = data.get('host', config.host)
+    # The stored key belongs to the old server: never send it to a new host or port.
+    if (host, port) != (config.host, config.port) and not data.get('api_key'):
+        config.api_key = None
+    # Only the fields that were sent change, so a partial save cannot erase the key.
+    config.host = host
+    config.port = port
     if data.get('api_key'):
         config.api_key = data['api_key']
     if 'enabled' in data:

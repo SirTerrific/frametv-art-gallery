@@ -54,6 +54,9 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check Electron main syntax
+        run: node --check main.js
+
       - name: Typecheck
         run: pnpm run typecheck
 

@@ -32,6 +32,8 @@ export default function TVGallery() {
   const [selected, setSelected] = useState<string[]>([]);
   const lastClickedIndex = useRef<number | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Bumped per gallery load, so a slow answer for an earlier TV is dropped.
+  const galleryRequest = useRef(0);
 
   useEffect(() => {
     fetchTVs();
@@ -58,9 +60,13 @@ export default function TVGallery() {
 
   const fetchGallery = async () => {
     if (!selectedTvIp) return;
+    const request = ++galleryRequest.current;
+    const isStale = () => request !== galleryRequest.current;
     setLoading(true);
+    setThumbnailsLoading(false);
     try {
       const tvImages = await getTvGalleryImages(selectedTvIp);
+      if (isStale()) return;
       setImages(tvImages || []);
       // Set loading to false now so the gallery list appears immediately
       setLoading(false);
@@ -76,17 +82,19 @@ export default function TVGallery() {
             for (let from = 0; from < missing.length; from += THUMBNAIL_BATCH) {
               const batch = missing.slice(from, from + THUMBNAIL_BATCH);
               const thumbs = await fetchTvGalleryThumbnails(selectedTvIp, batch);
+              if (isStale()) break;
               if (Object.keys(thumbs).length === 0) break; // the TV stopped answering
               setImages((prev) => prev.map((img) => ({ ...img, thumbnail: img.thumbnail || thumbs[img.content_id] || null })));
             }
           } catch (err) {
             console.warn("Failed to batch-fetch thumbnails", err);
           } finally {
-            setThumbnailsLoading(false);
+            if (!isStale()) setThumbnailsLoading(false);
           }
         })();
       }
     } catch (error) {
+      if (isStale()) return;
       console.error("Failed to fetch gallery:", error);
       toast.error("Failed to load TV gallery");
       setLoading(false);

@@ -132,9 +132,10 @@ export default function Home() {
           <div className="text-center text-muted-foreground">No images found. Upload some art!</div>
         ) : (
           <div className="flex gap-6 overflow-x-auto pb-2">
-            {images.map((img, idx) => (
+            {images.slice(0, 12).map((img, idx) => (
               <img
                 key={idx}
+                loading="lazy"
                 src={getUploadUrl(img, 400)}
                 alt={`Artwork ${idx + 1}`}
                 className="h-32 w-48 rounded-xl border border-border object-cover shadow-md"

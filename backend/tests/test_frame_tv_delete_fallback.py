@@ -41,3 +41,21 @@ def test_delete_tv_images_falls_back_to_single_delete(monkeypatch):
 
     assert deleted == 3
     assert art.deleted == ["A", "B"]
+
+
+def test_an_upload_keeps_its_content_id_when_a_follow_up_step_fails(monkeypatch, tmp_path):
+    """The art is already on the TV: losing its id would leave it untracked there."""
+    class _ArtFailsAfterUpload:
+        def upload(self, payload, **kwargs):
+            return "MY_F0042"
+
+        def set_brightness(self, value):
+            raise ResponseError("brightness refused")
+
+    art_path = tmp_path / "art.jpg"
+    art_path.write_bytes(b"jpeg")
+    monkeypatch.setattr(
+        frame_tv, "_tv_call", lambda ip, desc, action, **kwargs: action(_Session(_ArtFailsAfterUpload()))
+    )
+
+    assert frame_tv.upload_artwork("192.0.2.201", str(art_path), brightness=5, matte=None) == "MY_F0042"

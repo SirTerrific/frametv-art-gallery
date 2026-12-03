@@ -445,13 +445,19 @@ def api_backup():
             destination = sqlite3.connect(db_snapshot)
             try:
                 source.backup(destination)
+                # A backup file travels: keep secrets out. TVs re-pair, the Immich key is re-entered.
+                destination.execute(f'UPDATE {ProviderConfig.__tablename__} SET api_key = NULL')
+                destination.execute(f'UPDATE {TV.__tablename__} SET token = NULL')
+                destination.commit()
+                destination.execute('VACUUM')  # drop the old values from free pages too
             finally:
                 destination.close()
         finally:
             source.close()
 
         upload_folder = app.config['UPLOAD_FOLDER']
-        with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_DEFLATED) as archive:
+        # Stored, not deflated: images do not compress and deflating them can time out.
+        with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_STORED) as archive:
             archive.write(db_snapshot, 'instance/frametv.db')
             for filename in sorted(os.listdir(upload_folder)):
                 full = os.path.join(upload_folder, filename)
@@ -569,7 +575,7 @@ def api_crop_image(filename):
     # Get crop parameters from request
     data = request.get_json(silent=True) or {}
     try:
-        _, image_path = _normalized_upload_path(filename, must_exist=True)
+        safe_name, image_path = _normalized_upload_path(filename, must_exist=True)
     except ValueError:
         return {'error': 'Invalid filename'}, 400
     except FileNotFoundError:
@@ -589,6 +595,12 @@ def api_crop_image(filename):
         
         # Perform the crop
         crop_image_file(image_path, x, y, width, height)
+        # New pixels: the old hash and the copies on TVs describe the uncropped art.
+        image = Image.query.filter_by(filename=safe_name).first()
+        if image:
+            image.sha256 = _file_sha256(image_path)
+            UploadedImage.query.filter_by(image_id=image.id).delete()
+            db.session.commit()
         return {'success': True}
     except FileNotFoundError:
         return {'error': 'Image not found'}, 404
@@ -700,6 +712,8 @@ def api_delete_album(album_name):
     album = Album.query.filter_by(name=album_name).first()
     if not album:
         return {'error': 'Album not found'}, 404
+    # The images outlive the album: their files stay on disk, so their rows must too.
+    Image.query.filter_by(album_id=album.id).update({'album_id': None})
     db.session.delete(album)
     db.session.commit()
     return api_list_albums()
@@ -1057,15 +1071,21 @@ def api_send_to_tv():
         # send that key anywhere. An image is now named by its id, never by a URL.
         return {'error': 'provider_url is no longer supported; send provider_id instead'}, 400
     tv = TV.query.filter_by(ip=ip).first()
-    token = tv.token if tv else None
+    if tv is None:
+        return {'error': 'TV not found'}, 404
+    token = tv.token
+    provider_dir = None
     try:
         filename, art_path = _normalized_upload_path(filename)
         os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
-        # If the file does not exist locally, try to fetch from media provider
-        if not os.path.isfile(art_path) and provider_id:
+        # A provider image is fetched fresh into a temp dir every time: a gallery file
+        # with the same name may be a different picture, and the download is no upload.
+        if provider_id:
             media_provider = get_media_provider()
             if not media_provider:
                 return {'error': 'No media provider configured'}, 400
+            provider_dir = tempfile.mkdtemp(prefix='frametv-send-')
+            art_path = os.path.join(provider_dir, filename)
             try:
                 media_provider.download_image_by_id_sync(provider_id, art_path)
             except Exception as e:
@@ -1095,8 +1115,8 @@ def api_send_to_tv():
             ip, art_path, brightness=brightness, display=display, token=token, delete_others=delete_others,
             **matte_kwargs
         )
-        # Store UploadedImage record
-        image = Image.query.filter_by(filename=filename).first()
+        # Store UploadedImage record (a provider image has no gallery row; never borrow one by name)
+        image = None if provider_id else Image.query.filter_by(filename=filename).first()
         if image and tv and content_id:
             from sqlalchemy import and_
             content_id_str = str(content_id)
@@ -1167,7 +1187,10 @@ def api_send_to_tv():
     except Exception as e:
         _log_exception('Unexpected error while sending artwork to TV', e)
         return jsonify({'error': 'Unexpected error'}), 500
-    
+    finally:
+        if provider_dir:
+            shutil.rmtree(provider_dir, ignore_errors=True)
+
 @app.route("/api/tv/<ip>/images", methods=['DELETE'])
 def api_remove_all_tv_images(ip):
     tv = TV.query.filter_by(ip=ip).first()
@@ -1395,12 +1418,14 @@ def api_delete_tv_image(ip, content_id):
 def api_tv_power_on(ip):
     data = request.get_json(silent=True) or {}
     tv = TV.query.filter_by(ip=ip).first()
-    mac = data.get('mac') or (tv.mac if tv else None)
+    if tv is None:
+        return {'error': 'TV not found'}, 404
+    mac = data.get('mac') or tv.mac
     if not mac:
         # Wake-on-LAN is addressed to the MAC, not the IP; without one there is
         # nothing to send.
         return {'error': 'This TV has no MAC address saved, so it cannot be woken'}, 400
-    token = tv.token if tv else None
+    token = tv.token
     try:
         power_on(ip, mac, token=token)
         return {'success': True}
@@ -1414,7 +1439,9 @@ def api_tv_power_on(ip):
 @app.route('/api/tv/<ip>/off', methods=['POST'])
 def api_tv_power_off(ip):
     tv = TV.query.filter_by(ip=ip).first()
-    token = tv.token if tv else None
+    if tv is None:
+        return {'error': 'TV not found'}, 404
+    token = tv.token
     try:
         power_off(ip, token=token)
         return {'success': True}
@@ -1425,7 +1452,9 @@ def api_tv_power_off(ip):
 @app.route('/api/tv/<ip>/artmode', methods=['POST'])
 def api_tv_art_mode(ip):
     tv = TV.query.filter_by(ip=ip).first()
-    token = tv.token if tv else None
+    if tv is None:
+        return {'error': 'TV not found'}, 404
+    token = tv.token
     try:
         enable_art_mode(ip, token=token)
         return {'success': True}
@@ -1436,7 +1465,9 @@ def api_tv_art_mode(ip):
 @app.route('/api/tv/<ip>/status', methods=['GET'])
 def api_tv_status(ip):
     tv = TV.query.filter_by(ip=ip).first()
-    token = tv.token if tv else None
+    if tv is None:
+        return {'error': 'TV not found'}, 404
+    token = tv.token
     try:
         art_mode = is_art_mode_on(ip, token=token)
         screen_on = is_tv_reachable(ip, token=token)

@@ -15,6 +15,7 @@ from typing import Optional
 
 try:
     from PIL import Image as PILImage
+    from PIL import ImageOps
 except ImportError:  # pragma: no cover - Pillow is a declared dependency
     PILImage = None
 
@@ -63,7 +64,8 @@ def get_or_create(
         return str(target)
 
     try:
-        with PILImage.open(source_path) as img:
+        with PILImage.open(source_path) as raw:
+            img = ImageOps.exif_transpose(raw)
             if img.width <= width:
                 return None
             img = img.convert("RGB") if img.mode in ("P", "RGBA", "LA") else img

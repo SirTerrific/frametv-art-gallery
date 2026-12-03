@@ -215,7 +215,6 @@ export async function deleteTvGalleryImages(ip: string, contentIds: string[]): P
 }
 
 export async function sendToTV({payload, brightness, display }: { payload: any, brightness?: number, display?: boolean }) {
-  console.log("received payload", payload)
   const res = await fetch(`${API_BASE}/api/tv/send`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -228,7 +227,6 @@ export async function sendToTV({payload, brightness, display }: { payload: any, 
   } catch {
     data = null;
   }
-  console.log("res stat", res.status)
   if (!res.ok) {
     throw new TVError(data?.error || 'Failed to send to TV', res.status, data?.code);
   }
@@ -246,20 +244,6 @@ export async function tvPowerOn(ip: string, mac?: string) {
   return await res.json();
 }
 
-export async function tvPowerOff(ip: string) {
-  const res = await fetch(`${API_BASE}/api/tv/${encodeURIComponent(ip)}/off`, {
-    method: 'POST' });
-  if (!res.ok) throw new Error((await res.json()).error || 'Failed to power off TV');
-  return await res.json();
-}
-
-export async function tvArtMode(ip: string) {
-  const res = await fetch(`${API_BASE}/api/tv/${encodeURIComponent(ip)}/artmode`, {
-    method: 'POST' });
-  if (!res.ok) throw new Error((await res.json()).error || 'Failed to set art mode');
-  return await res.json();
-}
-
 export async function tvReachability(ip: string): Promise<TVReachability> {
   const res = await fetch(`${API_BASE}/api/tv/${encodeURIComponent(ip)}/reachability`);
   if (!res.ok) throw new Error((await res.json()).error || 'Failed to check the TV');
@@ -269,11 +253,5 @@ export async function tvReachability(ip: string): Promise<TVReachability> {
 export async function tvDiagnostics(ip: string): Promise<TVDiagnostics> {
   const res = await fetch(`${API_BASE}/api/tv/${encodeURIComponent(ip)}/diagnostics`);
   if (!res.ok) throw new Error((await res.json()).error || 'Failed to test the connection');
-  return await res.json();
-}
-
-export async function tvStatus(ip: string) {
-  const res = await fetch(`${API_BASE}/api/tv/${encodeURIComponent(ip)}/status`);
-  if (!res.ok) throw new Error((await res.json()).error || 'Failed to get TV status');
   return await res.json();
 }

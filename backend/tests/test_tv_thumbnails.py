@@ -313,3 +313,16 @@ def test_a_tv_that_answers_is_given_its_full_run(monkeypatch):
     found = frame_tv._collect_thumbnails(art, "192.0.2.61", wanted)
 
     assert set(found) == set(wanted), "a TV that is answering must not be cut off"
+
+
+def test_a_content_id_cannot_walk_out_of_the_thumbnail_cache():
+    secret = frame_tv.TV_THUMB_DIR.parent / "secret_for_test"
+    secret.write_bytes(b"do-not-leak")
+    try:
+        assert frame_tv._thumb_disk_get("192.0.2.40", "../../secret_for_test") is None
+        frame_tv._thumb_disk_set("192.0.2.40", "../../secret_for_test", b"overwritten")
+        assert secret.read_bytes() == b"do-not-leak"
+        frame_tv._thumb_disk_set("192.0.2.40", "MY_F0001-x", b"ok")
+        assert frame_tv._thumb_disk_get("192.0.2.40", "MY_F0001-x") == b"ok"
+    finally:
+        secret.unlink()

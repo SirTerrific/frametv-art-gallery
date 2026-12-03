@@ -1,7 +1,7 @@
-import { app, BrowserWindow, Menu, dialog } from "electron";
+import { app, BrowserWindow, Menu, dialog, shell } from "electron";
 import path from "path";
 import { fileURLToPath } from "url";
-import { execFile } from "child_process";
+import { spawn } from "child_process";
 import fs from "fs";
 import http from "http";
 
@@ -77,7 +77,8 @@ function startPythonBackend() {
   console.log("Data path:", dataPath);
   console.log("Backend port:", BACKEND_PORT);
 
-  pythonProcess = execFile(
+  // spawn, not execFile: execFile's 1 MiB maxBuffer would kill the long-running backend.
+  pythonProcess = spawn(
     backendPath,
     ["--upgrade-db"],
     {
@@ -86,6 +87,12 @@ function startPythonBackend() {
         ...process.env,
         FRAME_TV_DATA: dataPath,
         BACKEND_PORT: String(BACKEND_PORT),
+        // The backend only sends CORS headers for these origins.
+        CORS_ORIGINS: [
+          `http://${FRONTEND_HOST}:${FRONTEND_PORT}`,
+          `http://localhost:${FRONTEND_PORT}`,
+          ...(isDev ? ["http://localhost:5173"] : []),
+        ].join(","),
       },
     }
   );
@@ -99,7 +106,8 @@ function startPythonBackend() {
   pythonProcess.stderr?.on("data", (data) => {
     const message = data.toString();
 
-    stderr += message;
+    // Keep only the tail for the error dialog.
+    stderr = (stderr + message).slice(-8192);
 
     console.error("[Flask]", message.trim());
   });
@@ -282,7 +290,33 @@ async function createWindow() {
   });
 }
 
+const hasInstanceLock = app.requestSingleInstanceLock();
+
+if (!hasInstanceLock) {
+  app.quit();
+}
+
+app.on("second-instance", () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+
+app.on("web-contents-created", (_event, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
+});
+
 app.whenReady().then(async () => {
+  if (!hasInstanceLock) {
+    return;
+  }
+
   try {
     startPythonBackend();
     await createWindow();

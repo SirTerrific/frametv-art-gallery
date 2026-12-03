@@ -1,10 +1,9 @@
 import React, { useState, useRef, useEffect } from "react";
 import { XMarkIcon, ArrowUpTrayIcon } from "@heroicons/react/24/outline";
 import { Button } from "./ui/button";
-import { uploadImage, createAlbum } from "../utils/galleryApi";
+import { uploadImage, NEW_ALBUM, resolveAlbumId } from "../utils/galleryApi";
 import { toast } from "sonner";
 
-const NEW_ALBUM = "__new__";
 
 export type AlbumOption = {
   id: string;
@@ -45,27 +44,6 @@ export default function ImageUploadModal({
 
   if (!isOpen) return null;
 
-  async function resolveAlbumId(
-    targetAlbumId: string,
-    newAlbumName: string
-  ): Promise<string | undefined> {
-    if (targetAlbumId !== NEW_ALBUM) return targetAlbumId || undefined;
-
-    const name = newAlbumName.trim();
-    if (!name) throw new Error("Enter a name for the new album");
-
-    const existing = albums.find((album) => album.name === name);
-    let targetId = existing?.id;
-
-    if (!targetId) {
-      const updatedAlbums = await createAlbum(name);
-      const target = updatedAlbums.find((a: any) => a.name === name);
-      if (!target) throw new Error("Failed to create album");
-      targetId = String(target.id);
-    }
-    return targetId;
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (files.length === 0) return;
@@ -74,7 +52,7 @@ export default function ImageUploadModal({
     setError("");
 
     try {
-      const albumId = await resolveAlbumId(uploadAlbumId, uploadNewAlbumName);
+      const albumId = await resolveAlbumId(uploadAlbumId, uploadNewAlbumName, albums);
       let uploaded = 0;
       let failed = 0;
       const duplicates: string[] = [];
@@ -104,6 +82,9 @@ export default function ImageUploadModal({
           `Uploaded ${uploaded} image${uploaded === 1 ? "" : "s"} successfully`,
           { position: "top-center" }
         );
+        if (failed > 0) {
+          toast.error(`Failed to upload ${failed} file${failed === 1 ? "" : "s"}`, { position: "top-center" });
+        }
         await onUploadSuccess();
         onClose();
       } else if (failed > 0) {

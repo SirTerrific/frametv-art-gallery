@@ -5,6 +5,7 @@ from pathlib import Path
 
 try:
     from PIL import Image as PILImage
+    from PIL import ImageOps
 except ImportError:
     PILImage = None
 
@@ -59,7 +60,8 @@ def get_preset_crop_box(image_path: str, preset_name: str) -> tuple[int, int, in
     
     try:
         with PILImage.open(image_path) as img:
-            img_width, img_height = img.size
+            # Same orientation the browser shows and the crop applies.
+            img_width, img_height = ImageOps.exif_transpose(img).size
             
             # Calculate centered crop box
             x = max(0, (img_width - preset_width) // 2)
@@ -118,7 +120,10 @@ def crop_image_file(image_path: str, x: int, y: int, width: int, height: int) ->
         raise FileNotFoundError(f'Image not found at {image_path}')
     
     try:
-        with PILImage.open(image_path) as img:
+        with PILImage.open(image_path) as raw:
+            fmt = raw.format
+            # Browsers show photos EXIF-rotated, so the crop box is in that orientation.
+            img = ImageOps.exif_transpose(raw)
             img_w, img_h = img.size
             
             # Validate crop box is within image bounds
@@ -132,12 +137,18 @@ def crop_image_file(image_path: str, x: int, y: int, width: int, height: int) ->
             cropped = img.crop((x, y, x + width, y + height))
             
             # Save with original format
-            save_kwargs = {}
-            if img.format == 'JPEG':
-                save_kwargs['format'] = 'JPEG'
+            save_kwargs = {'format': fmt}
+            if fmt == 'JPEG':
                 save_kwargs['quality'] = 95
-            
-            cropped.save(image_path, **save_kwargs)
+
+            # Write beside the original then swap: a failed save (disk full) keeps it intact.
+            staging = f'{image_path}.{os.getpid()}.tmp'
+            try:
+                cropped.save(staging, **save_kwargs)
+                os.replace(staging, image_path)
+            finally:
+                if os.path.exists(staging):
+                    os.remove(staging)
             
     except PILImage.UnidentifiedImageError as e:
         raise CropImageError(f'Invalid image file: {e}')

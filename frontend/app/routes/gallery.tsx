@@ -1,7 +1,7 @@
 
 
 import React, { useEffect, useRef, useState } from "react";
-import { deleteImage, fetchImages, fetchAlbums, uploadImage, createAlbum, addImagesToAlbum, fetchProviderAlbumImages, fetchProviderAlbums, getProviderImageStreamUrl, type ImageSort } from "../utils/galleryApi";
+import { deleteImage, fetchImages, fetchAlbums, uploadImage, createAlbum, addImagesToAlbum, NEW_ALBUM, resolveAlbumId, fetchProviderAlbumImages, fetchProviderAlbums, getProviderImageStreamUrl, type ImageSort } from "../utils/galleryApi";
 import ImageCard from "../components/imageCard";
 import AlbumCard from "~/components/AlbumCard";
 import ImageGrid from "~/components/imageGrid";
@@ -26,7 +26,6 @@ type GalleryImage = {
   metadata?: any;
 };
 
-const NEW_ALBUM = "__new__";
 
 export default function Gallery() {
   const [albums, setAlbums] = useState<Album[]>([]);
@@ -70,7 +69,7 @@ export default function Gallery() {
       })));
       setAlbums(als);
     } catch (e: any) {
-      setError(e.message || "Failed to load gallery");
+      toast.error(e.message || "Failed to load gallery");
     } finally {
       setLoading(false);
     }
@@ -84,7 +83,7 @@ export default function Gallery() {
       setProviderImages([]);
       setProviderEnabled(Array.isArray(als) && als.length > 0);
     } catch (e: any) {
-      setError(e.message || "Failed to load provider gallery");
+      toast.error(e.message || "Failed to load provider gallery");
       setProviderEnabled(false);
     } finally {
       setLoading(false);
@@ -145,7 +144,7 @@ export default function Gallery() {
       }
       setProviderImagesHasMore(end < imgs.length);
     } catch (e: any) {
-      setError(e.message || "Failed to load provider album images");
+      toast.error(e.message || "Failed to load provider album images");
     } finally {
       setLoading(false);
     }
@@ -161,17 +160,19 @@ export default function Gallery() {
   }
 
 
-  async function handleCreateAlbum(e: React.FormEvent) {
+  async function handleCreateAlbum(e: React.FormEvent): Promise<boolean> {
     e.preventDefault();
-    if (!albumName.trim()) return;
+    if (!albumName.trim()) return false;
     setCreating(true);
     try {
       await createAlbum(albumName.trim());
       setAlbumName("");
       setError("");
       await loadLocalGallery();
+      return true;
     } catch (e: any) {
       setError(e.message || "Failed to create album");
+      return false;
     } finally {
       setCreating(false);
     }
@@ -185,26 +186,10 @@ export default function Gallery() {
       await deleteImage(image.filename);
       await loadLocalGallery();
     } catch (e: any) {
-      setError(e.message || "Failed to delete image");
+      toast.error(e.message || "Failed to delete image");
     } finally {
       setLoading(false);
     }
-  }
-
-  /** Resolve a destination album id, creating the album first when asked for a new one. */
-  async function resolveAlbumId(albumId: string, newAlbumName: string): Promise<string | undefined> {
-    if (albumId !== NEW_ALBUM) return albumId || undefined;
-
-    const name = newAlbumName.trim();
-    if (!name) throw new Error("Enter a name for the new album");
-
-    const existing = albums.find(album => album.name === name);
-    const updatedAlbums: Album[] = existing ? albums : await createAlbum(name);
-    setAlbums(updatedAlbums);
-
-    const target = updatedAlbums.find(album => album.name === name);
-    if (!target) throw new Error("Failed to create album");
-    return String(target.id);
   }
 
   /** Upload a batch of files into one album, reporting how it went. */
@@ -233,15 +218,15 @@ export default function Gallery() {
       });
     }
 
-    if (uploaded > 0) await loadLocalGallery();
+    await loadLocalGallery();
     setLoading(false);
 
     if (failed === 0) {
       toast.success(`Uploaded ${uploaded} image${uploaded === 1 ? "" : "s"}`, { position: "top-center" });
     } else if (uploaded > 0) {
-      setError(`Uploaded ${uploaded}, but ${failed} failed`);
+      toast.error(`Uploaded ${uploaded}, but ${failed} failed`);
     } else {
-      setError("No valid image files were uploaded");
+      toast.error("No valid image files were uploaded");
     }
   }
 
@@ -258,7 +243,7 @@ export default function Gallery() {
     if (!pendingFiles) return;
     let albumId: string | undefined;
     try {
-      albumId = await resolveAlbumId(dropAlbumId, dropNewAlbumName);
+      albumId = await resolveAlbumId(dropAlbumId, dropNewAlbumName, albums);
     } catch (e: any) {
       setError(e.message || "Failed to prepare album");
       return;
@@ -296,7 +281,7 @@ export default function Gallery() {
       lastClickedIndex.current = null;
       await loadLocalGallery();
     } catch (e: any) {
-      setError(e.message || "Failed to assign images to album");
+      toast.error(e.message || "Failed to assign images to album");
     } finally {
       setBulkBusy(false);
     }
@@ -329,7 +314,7 @@ export default function Gallery() {
     if (failures.length === 0) {
       toast.success(`Deleted ${deleted} image${deleted === 1 ? "" : "s"}`, { position: "top-center" });
     } else {
-      setError(`Deleted ${deleted}, but ${failures.length} failed: ${failures.join(", ")}`);
+      toast.error(`Deleted ${deleted}, but ${failures.length} failed: ${failures.join(", ")}`);
     }
   }
 
@@ -498,8 +483,7 @@ export default function Gallery() {
                 <h4 className="text-base font-semibold mb-3">Create album</h4>
                 <form
                   onSubmit={async (e) => {
-                    await handleCreateAlbum(e);
-                    if (!error) setShowCreateAlbumModal(false);
+                    if (await handleCreateAlbum(e)) setShowCreateAlbumModal(false);
                   }}
                   className="flex flex-col gap-2"
                 >
@@ -564,6 +548,7 @@ export default function Gallery() {
                     filename={img.filename}
 
                     image={img}
+                    tvs={tvs}
                     showControls={false}
                   />
                 ))}

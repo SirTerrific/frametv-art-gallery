@@ -10,12 +10,12 @@ class AppSetting(db.Model):
     __tablename__ = 'app_settings'
     key = db.Column(db.String(50), primary_key=True)
     value = db.Column(db.Text, nullable=True)
-    updated_at = db.Column(db.DateTime, default=datetime.datetime.now(datetime.timezone.utc), onupdate=datetime.datetime.now(datetime.timezone.utc))
+    updated_at = db.Column(db.DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc), onupdate=lambda: datetime.datetime.now(datetime.timezone.utc))
 
 class Album(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(80), unique=True, nullable=False)
-    images = db.relationship('Image', backref='album', lazy=True, cascade="all, delete-orphan")
+    images = db.relationship('Image', backref='album', lazy=True, cascade="save-update, merge")
 
 class Image(db.Model):
     id = db.Column(db.Integer, primary_key=True)

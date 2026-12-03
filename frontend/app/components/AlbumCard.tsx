@@ -41,9 +41,10 @@ export default function AlbumCard({
 
         <div className="flex flex-wrap gap-2 mt-3">
           {album.images.length === 0 && <span className="text-muted-foreground">No images</span>}
-          {Array.isArray(album.images) && album.images.map(img => (
+          {Array.isArray(album.images) && album.images.slice(0, 8).map(img => (
             <img
               key={img}
+              loading="lazy"
               src={getUploadUrl(img, 160)}
               alt={img}
               className="w-16 h-16 object-cover rounded border"
@@ -54,6 +55,11 @@ export default function AlbumCard({
               style={{ cursor: 'pointer' }}
             />
           ))}
+          {album.images.length > 8 && (
+            <span className="w-16 h-16 flex items-center justify-center rounded border text-sm text-muted-foreground">
+              +{album.images.length - 8}
+            </span>
+          )}
       </div>
 
       </div>

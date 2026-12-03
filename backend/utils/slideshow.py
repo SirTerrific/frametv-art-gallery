@@ -167,8 +167,14 @@ def start(app, db, models, play_uploaded_content, is_art_mode_on, frame_tv_error
                 with app.app_context():
                     now = datetime.now()
                     for tv in TV.query.filter_by(slideshow_enabled=True).all():
-                        if _due(tv, now):
+                        if not _due(tv, now):
+                            continue
+                        # One broken TV must not stop the others from rotating.
+                        try:
                             rotate_one(tv)
+                        except Exception:
+                            logger.exception("Slideshow failed on TV %s", tv.ip)
+                            db.session.rollback()
             except Exception:
                 logger.exception("Slideshow tick failed")
             time.sleep(TICK_SECONDS)

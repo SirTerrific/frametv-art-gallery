@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { getTvs, sendToTV, playUploadedImage, tvPowerOn, type TVInfo } from "../utils/tvApi";
+import { sendToTV, playUploadedImage, tvPowerOn, type TVInfo } from "../utils/tvApi";
 import { addImageToAlbum } from "../utils/galleryApi";
 import CropImageModal from "./CropImageModal";
 import ImageModal, { type TV, type AlbumOption } from "./imageModal";
@@ -52,7 +52,8 @@ const ImageCard: React.FC<ImageCardProps> = ({
 }) => {
   const [selectedTvIp, setSelectedTvIp] = useState("");
   const [error, setError] = useState("");
-  const [tvs, setTvs] = useState<TV[]>(tvsProp || []);
+  // The parent fetches the TV list once; a card per image must not.
+  const tvs = tvsProp || [];
   const [tvLoading, setTvLoading] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [showCropModal, setShowCropModal] = useState(false);
@@ -72,19 +73,6 @@ const ImageCard: React.FC<ImageCardProps> = ({
   const availableAlbums = (albums || []).filter(
     (album) => filename && !album.images.includes(filename)
   );
-
-  // Sync or fetch TV list
-  useEffect(() => {
-    if (tvsProp && tvsProp.length > 0) {
-      setTvs(tvsProp);
-      return;
-    }
-    if (tvs.length === 0) {
-      getTvs()
-        .then((fetchedTvs) => setTvs(fetchedTvs || []))
-        .catch(() => setTvs([]));
-    }
-  }, [tvsProp]);
 
   useEffect(() => {
     setTileURL(src);

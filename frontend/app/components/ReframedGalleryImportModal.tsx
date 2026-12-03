@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { XMarkIcon, ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { Button } from "./ui/button";
-import { listReframedArtworks, importReframedArtwork, createAlbum } from "../utils/galleryApi";
+import { listReframedArtworks, importReframedArtwork, NEW_ALBUM, resolveAlbumId } from "../utils/galleryApi";
 import { toast } from "sonner";
 
-const NEW_ALBUM = "__new__";
 
 export type AlbumOption = {
   id: string;
@@ -43,27 +42,6 @@ export default function ReframedGalleryImportModal({
 
   if (!isOpen) return null;
 
-  async function resolveAlbumId(
-    targetAlbumId: string,
-    newAlbumName: string
-  ): Promise<string | undefined> {
-    if (targetAlbumId !== NEW_ALBUM) return targetAlbumId || undefined;
-
-    const name = newAlbumName.trim();
-    if (!name) throw new Error("Enter a name for the new album");
-
-    const existing = albums.find((album) => album.name === name);
-    let targetId = existing?.id;
-
-    if (!targetId) {
-      const updatedAlbums = await createAlbum(name);
-      const target = updatedAlbums.find((a: any) => a.name === name);
-      if (!target) throw new Error("Failed to create album");
-      targetId = String(target.id);
-    }
-    return targetId;
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!url.trim()) return;
@@ -72,7 +50,7 @@ export default function ReframedGalleryImportModal({
     setError("");
 
     try {
-      const albumId = await resolveAlbumId(uploadAlbumId, uploadNewAlbumName);
+      const albumId = await resolveAlbumId(uploadAlbumId, uploadNewAlbumName, albums);
       const artworks = await listReframedArtworks(url.trim());
       const duplicates: string[] = [];
       const failures: string[] = [];
