@@ -93,13 +93,22 @@ def forget_gallery(ip: str) -> None:
 
 
 _SAFE_CONTENT_ID = re.compile(r"[A-Za-z0-9_-]+")
+# An IPv4 or IPv6 address with ":" swapped for "_": never "." or ".." alone.
+_SAFE_IP_FOLDER = re.compile(r"(?=.*[0-9A-Fa-f])[0-9A-Fa-f._]+")
 
 
 def _thumb_disk_path(ip: str, content_id: str) -> Optional[Path]:
     # content_id comes from the browser: anything else could walk out of the cache dir.
     if not isinstance(content_id, str) or not _SAFE_CONTENT_ID.fullmatch(content_id):
         return None
-    return TV_THUMB_DIR.joinpath(ip.replace(":", "_"), content_id)
+    folder = ip.replace(":", "_") if isinstance(ip, str) else ""
+    if not _SAFE_IP_FOLDER.fullmatch(folder):
+        return None
+    root = os.path.realpath(TV_THUMB_DIR)
+    path = os.path.realpath(os.path.join(root, folder, content_id))
+    if not path.startswith(root + os.sep):
+        return None
+    return Path(path)
 
 
 def _thumb_disk_get(ip: str, content_id: str) -> Optional[bytes]:
