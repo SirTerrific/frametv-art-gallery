@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { XMarkIcon, ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { Button } from "./ui/button";
-import { importReframedGallery, createAlbum } from "../utils/galleryApi";
+import { listReframedArtworks, importReframedArtwork, createAlbum } from "../utils/galleryApi";
 import { toast } from "sonner";
 
 const NEW_ALBUM = "__new__";
@@ -29,6 +29,7 @@ export default function ReframedGalleryImportModal({
   const [uploadNewAlbumName, setUploadNewAlbumName] = useState("");
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
@@ -72,9 +73,24 @@ export default function ReframedGalleryImportModal({
 
     try {
       const albumId = await resolveAlbumId(uploadAlbumId, uploadNewAlbumName);
+      const artworks = await listReframedArtworks(url.trim());
       const duplicates: string[] = [];
-      const result = await importReframedGallery(url.trim(), albumId);
-      if (result?.duplicate_of) duplicates.push(`${result.filename} (same as ${result.duplicate_of})`);
+      const failures: string[] = [];
+      let imported = 0;
+
+      // One request per artwork, in turn: a large collection shows its progress and
+      // no single request runs long enough to hit the server's worker timeout.
+      for (const [index, artworkUrl] of artworks.entries()) {
+        setProgress({ done: index, total: artworks.length });
+        try {
+          const result = await importReframedArtwork(artworkUrl, albumId);
+          imported += 1;
+          if (result?.duplicate_of) duplicates.push(`${result.filename} (same as ${result.duplicate_of})`);
+        } catch (err: any) {
+          const name = decodeURIComponent(artworkUrl.split("/").pop() || artworkUrl);
+          failures.push(`${name}: ${err.message || "failed"}`);
+        }
+      }
 
       if (duplicates.length > 0) {
         toast.warning(`Already in gallery: ${duplicates.join(", ")}`, {
@@ -83,13 +99,23 @@ export default function ReframedGalleryImportModal({
         });
       }
 
-      toast.success("Artwork imported successfully", { position: "top-center" });
-      await onUploadSuccess();
-      onClose();
+      if (imported > 0) await onUploadSuccess();
+
+      if (failures.length === 0) {
+        toast.success(
+          imported === 1 ? "Artwork imported successfully" : `${imported} artworks imported`,
+          { position: "top-center" }
+        );
+        onClose();
+      } else {
+        // Kept open with the reasons, so a failed import is never mistaken for a success.
+        setError(`Imported ${imported} of ${artworks.length}. Failed: ${failures.join("; ")}`);
+      }
     } catch (err: any) {
       setError(err.message || "Failed to import artwork");
     } finally {
       setUploading(false);
+      setProgress(null);
     }
   }
 
@@ -123,7 +149,7 @@ export default function ReframedGalleryImportModal({
             Browse gallery
           </Button>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="reframed-url" className="text-sm font-medium text-muted-foreground">Paste art link</label>
+            <label htmlFor="reframed-url" className="text-sm font-medium text-muted-foreground">Paste an artwork, collection or artist link</label>
             <input id="reframed-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://reframed.gallery/..." className="border border-border bg-background px-3 py-2 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" disabled={uploading} autoFocus />
           </div>
 
@@ -184,7 +210,11 @@ export default function ReframedGalleryImportModal({
               disabled={uploading || !url.trim()}
               className="text-sm"
             >
-              {uploading ? "Importing…" : "Import"}
+              {uploading
+                ? progress && progress.total > 1
+                  ? `Importing ${progress.done + 1}/${progress.total}…`
+                  : "Importing…"
+                : "Import"}
             </Button>
           </div>
         </form>
