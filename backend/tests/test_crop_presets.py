@@ -42,8 +42,8 @@ def test_an_unknown_preset_is_refused(image):
         get_preset_crop_box(image(4200, 2400), "not-a-preset")
 
 
-def test_a_crop_refreshes_the_hash_and_forgets_the_tv_copies():
-    """The cropped file is new art: the old digest and TV uploads no longer describe it."""
+def test_a_crop_refreshes_the_hash_and_keeps_the_tv_copies():
+    """New digest for the new pixels; the TV records stay so the old copy can still be removed."""
     import io
     import os
 
@@ -78,6 +78,7 @@ def test_a_crop_refreshes_the_hash_and_forgets_the_tv_copies():
         with backend.app.app_context():
             image = backend.Image.query.filter_by(filename="cropme.png").one()
             assert image.sha256 and image.sha256 != old_digest
-            assert backend.UploadedImage.query.count() == 0
+            record = backend.UploadedImage.query.one()
+            assert record.content_id == "MY_F0002", "the uncropped copy on the TV is still tracked"
     finally:
         os.remove(os.path.join(folder, "cropme.png"))
