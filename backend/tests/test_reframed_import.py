@@ -147,6 +147,71 @@ def test_a_missing_url_is_refused(client):
     assert client.post("/api/import/reframed", json={}).status_code == 400
 
 
+# --- a whole collection ---
+
+COLLECTION = (
+    '<a href="/a/one"><img src="https://cdn.reframed.gallery/cdn-cgi/image/width=400/originals/one.jpg"></a>'
+    '<a href="/a/two"><img src="https://cdn.reframed.gallery/originals/two.png"></a>'
+    '<img src="https://cdn.reframed.gallery/originals/one.jpg">'
+    '<img src="https://cdn.reframed.gallery/originals/three.webp">'
+)
+
+
+class _CollectionPage(_Page):
+    text = COLLECTION
+
+
+def test_a_collection_page_lists_each_artwork_once_and_skips_webp(client, monkeypatch):
+    """webp would land a file the rest of the app refuses to show, send or delete."""
+    monkeypatch.setattr(reframed_gallery.requests, "get", lambda url, **kwargs: _CollectionPage())
+    res = client.post("/api/import/reframed/list", json={"url": "https://www.reframed.gallery/collections/christmas"})
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["artworks"] == [
+        "https://cdn.reframed.gallery/originals/one.jpg",
+        "https://cdn.reframed.gallery/originals/two.png",
+    ]
+
+
+def test_an_artwork_page_lists_only_its_own_artwork(client, monkeypatch):
+    """An artwork page also shows related works; those are not what was asked for."""
+    monkeypatch.setattr(reframed_gallery.requests, "get", lambda url, **kwargs: _CollectionPage())
+    res = client.post("/api/import/reframed/list", json={"url": "https://www.reframed.gallery/some-artist/one"})
+    assert res.get_json()["artworks"] == ["https://cdn.reframed.gallery/originals/one.jpg"]
+
+
+def test_listing_a_page_outside_reframed_is_refused(client, monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("nothing outside Reframed should be requested")
+
+    monkeypatch.setattr(reframed_gallery.requests, "get", fail)
+    res = client.post("/api/import/reframed/list", json={"url": "http://192.168.1.1/collections/x"})
+    assert res.status_code == 400
+
+
+def test_a_listed_artwork_is_imported_by_its_address(client, monkeypatch):
+    monkeypatch.setattr(
+        reframed_gallery.requests, "get",
+        lambda url, **kwargs: _Download(b"\xff\xd8\xff" + b"y" * 64),
+    )
+    res = client.post("/api/import/reframed", json={"artwork_url": "https://cdn.reframed.gallery/originals/two.png"})
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["filename"] == "two.png"
+
+
+@pytest.mark.parametrize("elsewhere", [
+    "http://192.168.1.1/originals/x.jpg",
+    "https://cdn.reframed.gallery.evil.test/originals/x.jpg",
+    "https://cdn.reframed.gallery/originals/x.webp",
+])
+def test_an_artwork_address_off_the_cdn_is_refused(client, monkeypatch, elsewhere):
+    def fail(*args, **kwargs):
+        raise AssertionError("nothing outside the Reframed CDN should be requested")
+
+    monkeypatch.setattr(reframed_gallery.requests, "get", fail)
+    res = client.post("/api/import/reframed", json={"artwork_url": elsewhere})
+    assert res.status_code == 400
+
+
 # --- the deprecated provider_url used to carry the Immich API key anywhere ---
 
 def test_a_provider_url_is_refused_and_nothing_is_requested(client, monkeypatch):

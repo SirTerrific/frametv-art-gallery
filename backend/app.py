@@ -14,7 +14,11 @@ import sys
 from flask_sqlalchemy import SQLAlchemy
 from utils.crop_image import crop_image_file, CropImageError, get_preset_crop_box, CROP_PRESETS
 from utils.thumbnails import get_or_create, parse_width
-from utils.reframed_gallery import get_image_from_reframed_gallery
+from utils.reframed_gallery import (
+    download_reframed_artwork,
+    get_image_from_reframed_gallery,
+    list_reframed_artworks,
+)
 from samsungtvws.exceptions import HttpApiError, ResponseError
 from samsungtvws import SamsungTVWS
 from const import CONNECTION_NAME
@@ -759,17 +763,37 @@ def upload():
     }
     
 
-@app.route('/api/import/reframed', methods=['POST'])
-def import_image_from_reframed_gallery():
-    """Add the artwork on a Reframed gallery page to the local gallery.
+@app.route('/api/import/reframed/list', methods=['POST'])
+def list_reframed_gallery_artworks():
+    """Full-size addresses of the artworks on a Reframed page: one for an artwork
+    page, all of them for a collection or artist page.
 
-    Reframed serves the full-size file from its own CDN, so the page is only read to
-    find that address; nothing else on it is followed.
+    The browser then imports them one call at a time, so a large collection shows its
+    progress and never runs into the worker timeout.
     """
     data = request.get_json(silent=True) or {}
     url = data.get('url')
-    album_id = data.get('album_id')
     if not isinstance(url, str) or not url.strip():
+        return {'error': 'Reframed gallery URL required'}, 400
+    try:
+        return {'artworks': list_reframed_artworks(url)}
+    except (ValueError, requests.RequestException) as error:
+        return {'error': str(error)}, 400
+
+
+@app.route('/api/import/reframed', methods=['POST'])
+def import_image_from_reframed_gallery():
+    """Add one Reframed artwork to the local gallery.
+
+    `artwork_url` is a full-size address from /api/import/reframed/list. `url` is a
+    page address, of which the first artwork is imported. Reframed serves the file
+    from its own CDN, so the page is only read to find that address.
+    """
+    data = request.get_json(silent=True) or {}
+    url = data.get('url')
+    artwork_url = data.get('artwork_url')
+    album_id = data.get('album_id')
+    if not (isinstance(url, str) and url.strip()) and not (isinstance(artwork_url, str) and artwork_url.strip()):
         return {'error': 'Reframed gallery URL required'}, 400
 
     album = None
@@ -782,7 +806,10 @@ def import_image_from_reframed_gallery():
             return {'error': 'Album not found'}, 404
 
     try:
-        filename = get_image_from_reframed_gallery(url, location=app.config['UPLOAD_FOLDER'])
+        if artwork_url:
+            filename = download_reframed_artwork(artwork_url, location=app.config['UPLOAD_FOLDER'])
+        else:
+            filename = get_image_from_reframed_gallery(url, location=app.config['UPLOAD_FOLDER'])
         file_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
         digest = _file_sha256(file_path)
         image = Image.query.filter_by(filename=filename).first()

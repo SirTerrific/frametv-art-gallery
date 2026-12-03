@@ -181,11 +181,22 @@ export function getUploadUrl(filename: string, width?: 160 | 400 | 800) {
   const base = `${API_BASE}/uploads/${encodeURIComponent(filename)}`;
   return width ? `${base}?w=${width}` : base;
 }
-export async function importReframedGallery(url: string, albumId?: string | number) {
+// One address for an artwork page, every artwork for a collection or artist page.
+export async function listReframedArtworks(url: string): Promise<string[]> {
+  const res = await fetch(`${API_BASE}/api/import/reframed/list`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || 'Failed to read the Reframed page');
+  return (await res.json()).artworks;
+}
+
+export async function importReframedArtwork(artworkUrl: string, albumId?: string | number) {
   const res = await fetch(`${API_BASE}/api/import/reframed`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, album_id: albumId || undefined }),
+    body: JSON.stringify({ artwork_url: artworkUrl, album_id: albumId || undefined }),
   });
   if (!res.ok) throw new Error((await res.json()).error || 'Failed to import artwork');
   return await res.json();
