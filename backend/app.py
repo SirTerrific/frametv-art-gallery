@@ -595,11 +595,11 @@ def api_crop_image(filename):
         
         # Perform the crop
         crop_image_file(image_path, x, y, width, height)
-        # New pixels: the old hash and the copies on TVs describe the uncropped art.
+        # New pixels, new hash. The UploadedImage rows stay: they are how the
+        # uncropped copy already on a TV gets replaced or removed later.
         image = Image.query.filter_by(filename=safe_name).first()
         if image:
             image.sha256 = _file_sha256(image_path)
-            UploadedImage.query.filter_by(image_id=image.id).delete()
             db.session.commit()
         return {'success': True}
     except FileNotFoundError:
@@ -1117,9 +1117,9 @@ def api_send_to_tv():
         )
         # Store UploadedImage record (a provider image has no gallery row; never borrow one by name)
         image = None if provider_id else Image.query.filter_by(filename=filename).first()
+        content_id_str = str(content_id) if content_id else None
         if image and tv and content_id:
             from sqlalchemy import and_
-            content_id_str = str(content_id)
             exists = UploadedImage.query.filter(
                 and_(UploadedImage.image_id == image.id, UploadedImage.tv_id == tv.id)
             ).first()
@@ -1131,37 +1131,39 @@ def api_send_to_tv():
                 db.session.add(UploadedImage(image_id=image.id, tv_id=tv.id, content_id=content_id_str))
             db.session.commit()
 
-            # This option wipes everything else off the TV, so those records go too.
-            if delete_others:
-                _forget_uploaded(tv, keep=content_id_str)
-            elif one_slot_mode:
-                stale = [cid for cid in managed_content_ids if cid != content_id_str]
-                cleared_stale = []
-                for stale_content_id in stale:
-                    try:
-                        delete_tv_image(ip, stale_content_id, token=token)
+        # Runs for provider images too: they have no record of their own, but the
+        # TV-side cleanup still happens and the other records must follow it.
+        # This option wipes everything else off the TV, so those records go too.
+        if tv and content_id and delete_others:
+            _forget_uploaded(tv, keep=content_id_str)
+        elif tv and content_id and one_slot_mode:
+            stale = [cid for cid in managed_content_ids if cid != content_id_str]
+            cleared_stale = []
+            for stale_content_id in stale:
+                try:
+                    delete_tv_image(ip, stale_content_id, token=token)
+                    cleared_stale.append(stale_content_id)
+                except ResponseError as e:
+                    if _is_tv_missing_content_error(e):
+                        # Some TVs answer -10 when a content id is already gone.
+                        # Treat as cleared and stop retrying it forever.
+                        app.logger.info(
+                            'TV already missing stale managed image %s on %s, forgetting local record',
+                            stale_content_id,
+                            ip,
+                        )
                         cleared_stale.append(stale_content_id)
-                    except ResponseError as e:
-                        if _is_tv_missing_content_error(e):
-                            # Some TVs answer -10 when a content id is already gone.
-                            # Treat as cleared and stop retrying it forever.
-                            app.logger.info(
-                                'TV already missing stale managed image %s on %s, forgetting local record',
-                                stale_content_id,
-                                ip,
-                            )
-                            cleared_stale.append(stale_content_id)
-                        else:
-                            _log_exception('Failed to prune a managed image in 1-slot mode', e)
-                            continue
-                    except (FrameTVError, FrameTVConnectionError, FrameTVTimeoutError, FrameTVUnavailableError, HttpApiError) as e:
+                    else:
                         _log_exception('Failed to prune a managed image in 1-slot mode', e)
-                        break
+                        continue
+                except (FrameTVError, FrameTVConnectionError, FrameTVTimeoutError, FrameTVUnavailableError, HttpApiError) as e:
+                    _log_exception('Failed to prune a managed image in 1-slot mode', e)
+                    break
 
-                if stale and len(cleared_stale) == len(stale):
-                    _forget_uploaded(tv, keep=content_id_str)
-                elif cleared_stale:
-                    _forget_uploaded(tv, content_ids=cleared_stale)
+            if stale and len(cleared_stale) == len(stale):
+                _forget_uploaded(tv, keep=content_id_str)
+            elif cleared_stale:
+                _forget_uploaded(tv, content_ids=cleared_stale)
         return jsonify({'success': True, 'content_id': content_id})
     except FrameTVUnavailableError as e:
         db.session.rollback()

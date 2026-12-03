@@ -191,3 +191,63 @@ def test_one_slot_mode_forgets_stale_rows_when_tv_reports_missing_content_id(cli
             for row in backend.UploadedImage.query.filter_by(tv_id=tv_id).all()
         }
     assert content_ids == {"NEW_SLOT"}
+
+
+# --- provider (Immich) images: no gallery row, but the TV cleanup still applies ---
+
+class _Provider:
+    def __init__(self):
+        self.paths = []
+
+    def download_image_by_id_sync(self, provider_id, art_path):
+        self.paths.append(art_path)
+        PILImage.new("RGB", (60, 40), "blue").save(art_path, format="JPEG")
+
+
+def _send_provider_image(client, monkeypatch, ip):
+    provider = _Provider()
+    monkeypatch.setattr(backend, "get_media_provider", lambda: provider)
+    res = client.post(
+        "/api/tv/send",
+        json={"ip": ip, "filename": "IMG_0001.jpg", "provider_id": "6f1c2a9e-0000-4000-8000-000000000001"},
+    )
+    assert res.status_code == 200, res.get_json()
+    return provider
+
+
+def test_a_provider_image_with_delete_others_forgets_the_wiped_records(client, monkeypatch):
+    upload(client, "a.png")
+    tv_id = add_tv("192.0.2.96")
+    with backend.app.app_context():
+        tv = backend.db.session.get(backend.TV, tv_id)
+        tv.delete_other_images_on_upload = True
+        image_a = backend.Image.query.filter_by(filename="a.png").first()
+        backend.db.session.add(backend.UploadedImage(image_id=image_a.id, tv_id=tv.id, content_id="OLD_A"))
+        backend.db.session.commit()
+    monkeypatch.setattr(backend, "upload_artwork", lambda *a, **k: "NEW_IMMICH")
+
+    provider = _send_provider_image(client, monkeypatch, "192.0.2.96")
+
+    with backend.app.app_context():
+        assert backend.UploadedImage.query.filter_by(tv_id=tv_id).count() == 0
+        assert backend.Image.query.filter_by(filename="IMG_0001.jpg").count() == 0
+    assert provider.paths and not os.path.exists(os.path.dirname(provider.paths[0])), "temp dir removed"
+    assert not os.path.exists(os.path.join(backend.app.config["UPLOAD_FOLDER"], "IMG_0001.jpg"))
+
+
+def test_a_provider_image_in_one_slot_mode_prunes_the_previous_art(client, monkeypatch):
+    upload(client, "a.png")
+    tv_id = add_tv("192.0.2.97", one_slot_mode=True)
+    with backend.app.app_context():
+        image_a = backend.Image.query.filter_by(filename="a.png").first()
+        backend.db.session.add(backend.UploadedImage(image_id=image_a.id, tv_id=tv_id, content_id="OLD_A"))
+        backend.db.session.commit()
+    monkeypatch.setattr(backend, "upload_artwork", lambda *a, **k: "NEW_IMMICH")
+    deleted = []
+    monkeypatch.setattr(backend, "delete_tv_image", lambda ip, cid, token=None: deleted.append(cid) or True)
+
+    _send_provider_image(client, monkeypatch, "192.0.2.97")
+
+    assert deleted == ["OLD_A"]
+    with backend.app.app_context():
+        assert backend.UploadedImage.query.filter_by(tv_id=tv_id).count() == 0
