@@ -11,7 +11,7 @@
 
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Soutenir-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/sirterrific)
 [![Release](https://img.shields.io/github/v/release/SirTerrific/frametv-art-gallery)](https://github.com/SirTerrific/frametv-art-gallery/releases/latest) 
-[![Build](https://github.com/SirTerrific/frametv-art-gallery/actions/workflows/build_image.yaml/badge.svg)](https://github.com/SirTerrific/frametv-art-gallery/actions/workflows/build_image.yaml) 
+[![Build](https://github.com/SirTerrific/frametv-art-gallery/actions/workflows/build_image.yaml/badge.svg)](https://github.com/SirTerrific/frametv-art-gallery/actions/workflows/build_image.yaml) [![GHCR](https://img.shields.io/badge/ghcr.io-frametv--art--gallery-2496ED?logo=docker&logoColor=white)](https://github.com/SirTerrific/frametv-art-gallery/pkgs/container/frametv-art-gallery) ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 [![License](https://img.shields.io/github/license/SirTerrific/frametv-art-gallery)](https://github.com/SirTerrific/frametv-art-gallery/blob/main/LICENSE) 
 [![Python](https://img.shields.io/badge/python-%3E%3D3.11-blue)](https://www.python.org/) 
 [![Stars](https://img.shields.io/github/stars/SirTerrific/frametv-art-gallery?style=social)](https://github.com/SirTerrific/frametv-art-gallery/stargazers)
