@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.5.1](https://github.com/SirTerrific/frametv-art-gallery/compare/v2.5.0...v2.5.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* apply the second audit round ([#45](https://github.com/SirTerrific/frametv-art-gallery/issues/45)) ([fba16a6](https://github.com/SirTerrific/frametv-art-gallery/commit/fba16a65d7d3983ecf517b120abce732aa95039b))
+* keep TV records in sync for provider sends and crops ([#47](https://github.com/SirTerrific/frametv-art-gallery/issues/47)) ([adac527](https://github.com/SirTerrific/frametv-art-gallery/commit/adac5275f95fed4287f9e1a422411e0feb1661f3))
+
 ## [2.5.0](https://github.com/SirTerrific/frametv-art-gallery/compare/v2.4.0...v2.5.0) (2026-12-03)
 
 
